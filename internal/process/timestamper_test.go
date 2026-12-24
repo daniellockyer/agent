@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,16 +28,27 @@ func BenchmarkTimestamper(b *testing.B) {
 		{"NPM", npm},
 		{"Progress", bytes.Repeat([]byte("\x1b[2Kdownloading 45%\r"), 5000)},
 	} {
-		b.Run(tc.name, func(b *testing.B) {
-			w := process.NewTimestamper(io.Discard, core.BKTimestamp, time.Second)
-			b.SetBytes(int64(len(tc.data)))
-			b.ReportAllocs()
-			for b.Loop() {
-				if n, err := w.Write(tc.data); err != nil || n != len(tc.data) {
-					b.Fatalf("Write = %d, %v", n, err)
+		for _, chunk := range []struct {
+			name string
+			size int
+		}{
+			{"4KiB", 4 << 10},
+			{"32KiB", 32 << 10},
+			{"Whole", len(tc.data)},
+		} {
+			b.Run(tc.name+"/"+chunk.name, func(b *testing.B) {
+				b.SetBytes(int64(len(tc.data)))
+				b.ReportAllocs()
+				for b.Loop() {
+					w := process.NewTimestamper(io.Discard, core.BKTimestamp, time.Second)
+					for data := range slices.Chunk(tc.data, chunk.size) {
+						if n, err := w.Write(data); err != nil || n != len(data) {
+							b.Fatalf("Write = %d, %v; want %d, nil", n, err, len(data))
+						}
+					}
 				}
-			}
-		})
+			})
+		}
 	}
 }
 
