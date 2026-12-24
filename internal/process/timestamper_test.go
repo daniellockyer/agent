@@ -3,13 +3,42 @@ package process_test
 import (
 	"bytes"
 	"fmt"
+	"io"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/buildkite/agent/v4/core"
 	"github.com/buildkite/agent/v4/internal/process"
 	"github.com/google/go-cmp/cmp"
 )
+
+func BenchmarkTimestamper(b *testing.B) {
+	npm, err := os.ReadFile("fixtures/npm.sh.raw")
+	if err != nil {
+		b.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		data []byte
+	}{
+		{"Plain", bytes.Repeat([]byte("ok  github.com/buildkite/agent/v4/internal/process  0.123s\n"), 5000)},
+		{"NPM", npm},
+		{"Progress", bytes.Repeat([]byte("\x1b[2Kdownloading 45%\r"), 5000)},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			w := process.NewTimestamper(io.Discard, core.BKTimestamp, time.Second)
+			b.SetBytes(int64(len(tc.data)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if n, err := w.Write(tc.data); err != nil || n != len(tc.data) {
+					b.Fatalf("Write = %d, %v", n, err)
+				}
+			}
+		})
+	}
+}
 
 func TestTimestamper(t *testing.T) {
 	t.Parallel()
